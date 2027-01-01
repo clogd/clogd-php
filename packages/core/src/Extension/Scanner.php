@@ -12,6 +12,9 @@ final class Scanner
     /** @return list<string> trimmed parts; empty parts kept */
     public static function split(string $s, string $separator): array
     {
+        if ($separator !== '' && self::flat($s)) {
+            return array_map(trim(...), explode($separator, $s));
+        }
         $parts = [];
         $start = 0;
         foreach (self::topLevel($s) as $i => $top) {
@@ -33,6 +36,10 @@ final class Scanner
 
     public static function first(string $s, string $char): ?int
     {
+        if (self::flat($s)) {
+            $i = strpos($s, $char);
+            return $i === false ? null : $i;
+        }
         foreach (self::topLevel($s) as $i => $top) {
             if ($top && $s[$i] === $char) {
                 return $i;
@@ -43,6 +50,10 @@ final class Scanner
 
     public static function last(string $s, string $char): ?int
     {
+        if (self::flat($s)) {
+            $i = strrpos($s, $char);
+            return $i === false ? null : $i;
+        }
         $found = null;
         foreach (self::topLevel($s) as $i => $top) {
             if ($top && $s[$i] === $char) {
@@ -55,6 +66,9 @@ final class Scanner
     /** Returns the text outside brackets and quotes. */
     public static function outside(string $s): string
     {
+        if (self::flat($s)) {
+            return $s;
+        }
         $out = '';
         foreach (self::topLevel($s) as $i => $top) {
             if ($top) {
@@ -96,6 +110,9 @@ final class Scanner
 
     public static function balanced(string $s): bool
     {
+        if (self::flat($s)) {
+            return true;
+        }
         $stack = [];
         $quoted = false;
         for ($i = 0, $n = strlen($s); $i < $n; $i++) {
@@ -152,6 +169,15 @@ final class Scanner
         }
         $lines = preg_split('/\R/', $s) ?: [$s];
         return implode("\n", array_filter($lines, static fn(string $l): bool => !str_starts_with(ltrim($l), '#')));
+    }
+
+    /**
+     * Whether $s has no brackets or quotes: then every byte is top level, and the string functions do the
+     * work of the byte loops. Most directives are like that.
+     */
+    private static function flat(string $s): bool
+    {
+        return strpbrk($s, '"[]{}') === false;
     }
 
     /** @return array<int, bool> per byte: outside brackets and quotes */

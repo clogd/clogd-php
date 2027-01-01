@@ -115,12 +115,16 @@ final class Filter
      */
     public function allows(Record $record): bool
     {
-        $level = self::clamp($record->level());
-        [$static, $conditionRules] = $this->forChannel($record->channel());
+        // A severity outside 1-24 counts as the nearest end of the scale, so off drops it. Inline
+        // comparisons and the cache read directly: each call costs more than the check itself.
+        $level = $record->level();
+        $level = $level < 1 ? 1 : ($level > self::HIGHEST ? self::HIGHEST : $level);
+        $channel = $record->channel();
+        [$static, $conditionRules] = $this->cache[$channel] ?? $this->forChannel($channel);
 
         // Fast path: nothing for this channel reads a field, so the level decides alone.
         if ($conditionRules === []) {
-            if (!$static->passes($level)) {
+            if ($level < $static->level || $level >= $static->below) {
                 return false;
             }
             if ($this->vetoes === []) {
@@ -158,13 +162,13 @@ final class Filter
      */
     public function mayAllow(int $level, string $channel): bool
     {
-        $level = self::clamp($level);
-        [$static, $conditionRules] = $this->forChannel($channel);
-        if ($static->passes($level)) {
+        $level = $level < 1 ? 1 : ($level > self::HIGHEST ? self::HIGHEST : $level); // as in allows()
+        [$static, $conditionRules] = $this->cache[$channel] ?? $this->forChannel($channel);
+        if ($level >= $static->level && $level < $static->below) {
             return true;
         }
         foreach ($conditionRules as $rule) {
-            if ($rule->passes($level)) {
+            if ($level >= $rule->level && $level < $rule->below) {
                 return true;
             }
         }
@@ -248,12 +252,6 @@ final class Filter
             default => $record->field($field),
         };
         return $this->spans?->lookup($record, $own) ?? $own;
-    }
-
-    /** Clamps a severity to 1-24, so off drops a severity above the scale. */
-    private static function clamp(int $severity): int
-    {
-        return max(Level::Trace->value, min(self::HIGHEST, $severity));
     }
 
     /** @param list<Condition> $conditions */
